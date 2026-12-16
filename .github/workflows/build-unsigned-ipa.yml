@@ -1,0 +1,78 @@
+
+name: Build SmokeLess unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build iOS IPA
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Build SmokeLess
+        shell: bash
+        run: |
+          set -o pipefail
+
+          xcodebuild \
+            -project SmokeLess.xcodeproj \
+            -scheme SmokeLess \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            -derivedDataPath "$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APP_PATH="$PWD/build/Build/Products/Release-iphoneos/SmokeLess.app"
+
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: SmokeLess.app not found"
+            exit 1
+          fi
+
+          mkdir -p Payload
+          ditto "$APP_PATH" Payload/SmokeLess.app
+
+          /usr/bin/zip -qry SmokeLess-unsigned.ipa Payload
+
+          test -s SmokeLess-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmokeLess-unsigned-IPA
+          path: SmokeLess-unsigned.ipa
+          retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmokeLess-build-log
+          path: build.log
+          if-no-files-found: warn
+          retention-days: 14
